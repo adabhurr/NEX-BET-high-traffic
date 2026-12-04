@@ -1,0 +1,368 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum GameStatus {
+  DRAFT
+  PUBLISHED
+  DISABLED
+  MAINTENANCE
+  ARCHIVED
+}
+
+enum EntryType {
+  WELCOME
+  REWARD
+  ADJUSTMENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum NoticeKind {
+  ACCOUNT
+  WALLET
+  GAME
+  ANNOUNCEMENT
+}
+
+enum ContentKind {
+  ANNOUNCEMENT
+  FAQ
+  FEATURE
+  FOOTER
+  SOCIAL
+}
+
+model User {
+  id String @id @default(cuid())
+  name String?
+  email String @unique
+  username String @unique
+  emailVerified DateTime?
+  image String?
+  passwordHash String?
+  role Role @default(USER)
+  suspended Boolean @default(false)
+  lastLogin DateTime?
+  termsAt DateTime?
+  emailUpdates Boolean @default(false)
+  notifyGames Boolean @default(true)
+  publicProfile Boolean @default(false)
+  deletionRequestedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  accounts Account[]
+  sessions Session[]
+  wallet Wallet?
+  activities GameActivity[]
+  notifications Notification[]
+  tickets SupportTicket[]
+  messages SupportMessage[]
+  achievements UserAchievement[]
+  audits AdminAuditLog[]
+  adjustments WalletTransaction[]
+  uploads Upload[]
+  resets PasswordResetToken[]
+  @@index([createdAt])
+  @@index([lastLogin])
+}
+
+model Account {
+  id String @id @default(cuid())
+  userId String
+  type String
+  provider String
+  providerAccountId String
+  refresh_token String?
+  access_token String?
+  expires_at Int?
+  token_type String?
+  scope String?
+  id_token String?
+  session_state String?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id String @id @default(cuid())
+  sessionToken String @unique
+  userId String
+  expires DateTime
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, expires])
+}
+
+model VerificationToken {
+  identifier String
+  token String @unique
+  expires DateTime
+  @@unique([identifier, token])
+}
+
+model PasswordResetToken {
+  id String @id @default(cuid())
+  token String @unique
+  userId String
+  expires DateTime
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model Wallet {
+  id String @id @default(cuid())
+  userId String @unique
+  balance Int @default(0)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  entries WalletTransaction[]
+  updatedAt DateTime @updatedAt
+}
+
+model WalletTransaction {
+  id String @id @default(cuid())
+  walletId String
+  amount Int
+  balanceAfter Int
+  type EntryType
+  reason String
+  actorId String?
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  reference String @unique
+  createdAt DateTime @default(now())
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  @@index([walletId, createdAt])
+}
+
+model GameCategory {
+  id String @id @default(cuid())
+  name String @unique
+  games Game[]
+}
+
+model GameProvider {
+  id String @id @default(cuid())
+  name String @unique
+  games Game[]
+}
+
+model Game {
+  id String @id @default(cuid())
+  name String
+  slug String @unique
+  description String
+  categoryId String
+  providerId String
+  thumbnail String?
+  banner String?
+  url String
+  instructions String
+  order Int @default(0)
+  featured Boolean @default(false)
+  isNew Boolean @default(true)
+  maintenance Boolean @default(false)
+  status GameStatus @default(DRAFT)
+  category GameCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  provider GameProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  activities GameActivity[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status, maintenance, order])
+}
+
+model GameActivity {
+  id String @id @default(cuid())
+  userId String
+  gameId String?
+  gameName String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game Game? @relation(fields: [gameId], references: [id], onDelete: SetNull)
+  @@index([userId, createdAt])
+}
+
+model Sport {
+  id String @id @default(cuid())
+  name String @unique
+  slug String @unique
+  image String?
+  enabled Boolean @default(true)
+  order Int @default(0)
+  events SportsEvent[]
+}
+
+model SportsEvent {
+  id String @id @default(cuid())
+  sportId String
+  title String
+  venue String?
+  startsAt DateTime
+  source String?
+  published Boolean @default(false)
+  sport Sport @relation(fields: [sportId], references: [id], onDelete: Cascade)
+  @@index([startsAt])
+}
+
+model Banner {
+  id String @id @default(cuid())
+  label String
+  headline String
+  description String
+  image String?
+  primaryLabel String
+  primaryHref String
+  secondaryLabel String
+  secondaryHref String
+  order Int @default(0)
+  published Boolean @default(false)
+  startsAt DateTime?
+  endsAt DateTime?
+  updatedAt DateTime @updatedAt
+}
+
+model Promotion {
+  id String @id @default(cuid())
+  title String
+  description String
+  image String?
+  published Boolean @default(false)
+  startsAt DateTime?
+  endsAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model Content {
+  id String @id @default(cuid())
+  kind ContentKind
+  title String
+  body String
+  href String?
+  order Int @default(0)
+  published Boolean @default(false)
+  startsAt DateTime?
+  endsAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id String @id @default(cuid())
+  userId String
+  title String
+  body String
+  kind NoticeKind
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt, createdAt])
+}
+
+model SupportTicket {
+  id String @id @default(cuid())
+  userId String
+  subject String
+  category String
+  status TicketStatus @default(OPEN)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  messages SupportMessage[]
+  @@index([userId, updatedAt])
+  @@index([status])
+}
+
+model SupportMessage {
+  id String @id @default(cuid())
+  ticketId String
+  authorId String
+  message String
+  attachment String?
+  createdAt DateTime @default(now())
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  @@index([ticketId, createdAt])
+}
+
+model Achievement {
+  id String @id @default(cuid())
+  name String @unique
+  description String
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id String @id @default(cuid())
+  userId String
+  achievementId String
+  earnedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Restrict)
+  @@unique([userId, achievementId])
+}
+
+model WebsiteSettings {
+  id String @id @default("site")
+  tagline String @default("Play Beyond Limits")
+  logo String?
+  accent String @default("#00F5D4")
+  secondaryAccent String @default("#8B5CF6")
+  supportEmail String?
+  whatsapp String?
+  maintenance Boolean @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+model AdminAuditLog {
+  id String @id @default(cuid())
+  actorId String
+  action String
+  target String
+  detail String
+  createdAt DateTime @default(now())
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@index([createdAt])
+}
+
+model RateBucket {
+  key String @id
+  hits Int @default(1)
+  expires DateTime
+  @@index([expires])
+}
+
+model Upload {
+  id String @id @default(cuid())
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  purpose String
+  publicId String @unique
+  url String @unique
+  createdAt DateTime @default(now())
+  @@index([ownerId])
+}
+
+model BroadcastJob {
+  id String @id @default(cuid())
+  title String
+  body String
+  kind NoticeKind
+  cursor String @default("")
+  delivered Int @default(0)
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+}

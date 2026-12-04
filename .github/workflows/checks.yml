@@ -1,0 +1,69 @@
+name: NEX BET checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: nex_ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nex_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/nex_ci
+      DIRECT_URL: postgresql://postgres@127.0.0.1:5432/nex_ci
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/nex_ci
+      E2E_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/nex_ci
+      NEXTAUTH_URL: http://localhost:3000
+      MAIL_TRANSPORT: local
+      E2E_WRITE_TESTS: "yes"
+      GAME_ORIGINS: https://games.example.test
+      E2E_GAME_URL: https://games.example.test/fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate ephemeral session secret
+        run: echo "AUTH_SECRET=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: if test -f package-lock.json; then npm ci; else npm install; fi
+      - run: npm run db:validate
+      - run: npm run db:deploy
+      - run: npm run db:seed
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:sql
+      - run: npm run test:integration
+      - run: npm run build
+      - name: Production HTTP smoke benchmark
+        env:
+          LOAD_BASE_URL: http://127.0.0.1:3101
+        run: |
+          node node_modules/next/dist/bin/next start -p 3101 > "$RUNNER_TEMP/nex-production.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:3101/api/games > /dev/null; then break; fi
+            sleep 2
+          done
+          npm run test:load
+      - run: npx playwright install --with-deps chromium
+      - run: npx tsx scripts/qa-account.ts
+      - name: Browser workflows
+        run: |
+          npm run dev > "$RUNNER_TEMP/nex-next.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/api/games > /dev/null; then break; fi
+            sleep 2
+          done
+          npm run test:e2e
